@@ -1,0 +1,52 @@
+name: Split HaGeZi Multi-PRO Blocklist
+
+on:
+  schedule:
+    # Runs daily at 06:00 UTC (adjust as desired)
+    - cron: "0 6 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download and split pro-onlydomains.txt
+        run: |
+          set -euo pipefail
+          mkdir -p lists
+
+          curl -fsSL "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/pro-onlydomains.txt" -o /tmp/raw.txt
+
+          # Strip comments, blank lines, and carriage returns; deduplicate while preserving order
+          awk '
+            { sub(/\r$/, "") }
+            /^[[:space:]]*(#|$)/ { next }
+            { gsub(/^[[:space:]]+|[[:space:]]+$/, "") }
+            length($0) > 0 && !seen[$0]++ { print $0 }
+          ' /tmp/raw.txt > /tmp/clean.txt
+
+          rm -f lists/hagezi-pro-*.txt
+          split -l 100000 -d -a 2 --additional-suffix=.txt /tmp/clean.txt lists/hagezi-pro-
+
+          wc -l lists/hagezi-pro-*.txt
+
+      - name: Commit and push updated chunks
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add lists/
+          if git diff --staged --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+
+          git commit -m "Update HaGeZi Multi-PRO split lists"
+          git push
